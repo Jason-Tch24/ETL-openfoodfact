@@ -12,7 +12,7 @@ Objectifs Silver :
 - Détecter quelques anomalies nutritionnelles simples
 - Ecrire le résultat en Parquet (Silver)
 
-Ce script travaille sur l’échantillon que tu as chargé en Bronze.
+Ce script travaille sur l’échantillon chargé en Bronze.
 """
 
 import os
@@ -290,7 +290,7 @@ df = df.withColumn(
 # ----------------------------------------------------------------------
 print("\n>>> Détection des anomalies nutritionnelles...")
 
-# Règles simples (à adapter si tu veux être plus strict)
+# Règles simples (à adapter au besoi pour être plus strict)
 cond_sugars_out = (F.col("sugars_100g") < 0) | (F.col("sugars_100g") > 80)
 cond_salt_out = (F.col("salt_100g") < 0) | (F.col("salt_100g") > 25)
 cond_energy_out = (F.col("energy_kcal_100g") < 0) | (F.col("energy_kcal_100g") > 1200)

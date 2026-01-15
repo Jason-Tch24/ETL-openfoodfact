@@ -1,0 +1,43 @@
+{
+  "run_id": "20260112_225832",
+  "timestamp_utc": "2026-01-12T22:09:42Z",
+  "silver": {
+    "rows_read": 83330,
+    "rows_after_code_filter": 83330,
+    "rows_after_dedup_latest": 83330,
+    "duplicates_removed": 0
+  },
+  "scd2": {
+    "new_products": 83330,
+    "changed_products": 0
+  },
+  "gold_counts_before": {
+    "dim_time": 2944,
+    "dim_brand": 22264,
+    "dim_category": 13516,
+    "dim_product": 83330,
+    "fact_nutrition_snapshot": 83330
+  },
+  "gold_counts_after": {
+    "dim_time": 2944,
+    "dim_brand": 22264,
+    "dim_category": 13516,
+    "dim_product": 83330,
+    "fact_nutrition_snapshot": 83330
+  },
+  "quality": {
+    "avg_completeness_score": 0.6530244959798392,
+    "anomalies_by_rule": {
+      "SUGARS_GT_80": 664,
+      "SALT_GT_25": 268,
+      "SUGARS_OUT_OF_RANGE": 132,
+      "SALT_OUT_OF_RANGE": 52,
+      "FAT_OUT_OF_RANGE": 130,
+      "PROTEINS_OUT_OF_RANGE": 39
+    }
+  },
+  "taxonomy": {
+    "categories_loaded": false,
+    "categories_file": "C:\\Users\\pc\\OneDrive\\Bureau\\TRDE703_OpenFoodFacts\\data\\raw\\taxonomies\\categories_fr.json"
+  }
+}

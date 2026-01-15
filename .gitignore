@@ -1,0 +1,20 @@
+# Virtualenv
+venv*/
+.venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Spark temp
+spark-*
+*.crc
+
+# Data
+data/raw/*.gz
+data/raw/*seed*.gz
+
+# Autorisés
+!data/gold/reports/
+!data/gold/reports/*.csv
+!data/gold/reports/run_*.json

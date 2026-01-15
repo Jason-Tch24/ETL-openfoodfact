@@ -26,14 +26,19 @@ log("Initialisation de la SparkSession...")
 
 spark = (
     SparkSession.builder
-    .appName("OFF Bronze sample (schema explicite)")
-    .master("local[*]")  # utilise tous les cœurs dispo
-    .config("spark.driver.memory", "4g")
-    .config("spark.executor.memory", "4g")
-    # Option pas obligatoire ici, mais ça évite d'autres surprises
+    .appName("OFF Silver")
+    .master("local[*]")
+    .config("spark.sql.shuffle.partitions", "4")
+    .config("spark.default.parallelism", "4")
+    .config("spark.driver.memory", "2g")
+    .config("spark.driver.maxResultSize", "512m")
+    .config("spark.sql.files.maxPartitionBytes", str(64 * 1024 * 1024))
     .config("spark.sql.caseSensitive", "true")
     .getOrCreate()
 )
+
+
+
 
 spark.sparkContext.setLogLevel("WARN")
 log("Spark opérationnel (Bronze sample).")
@@ -47,7 +52,7 @@ RAW_DIR = os.path.join(BASE_DIR, "data", "raw")
 BRONZE_DIR = os.path.join(BASE_DIR, "data", "bronze")
 
 # On travaille sur le SAMPLE DECOMPRESSE (.jsonl)
-RAW_PATH = os.path.join(RAW_DIR, "openfoodfacts_seed_sample.jsonl")
+RAW_PATH = os.path.join(RAW_DIR, "openfoodfacts_seed_sample_hash.jsonl")
 
 os.makedirs(BRONZE_DIR, exist_ok=True)
 
