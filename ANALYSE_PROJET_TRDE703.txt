@@ -1,0 +1,516 @@
+╔═══════════════════════════════════════════════════════════════════════════════╗
+║                   📊 RAPPORT D'ANALYSE DU PROJET TRDE703                      ║
+║            Atelier Intégration des Données - OpenFoodFacts ETL                ║
+╚═══════════════════════════════════════════════════════════════════════════════╝
+
+📅 Date d'analyse: 18 janvier 2026
+👤 Étudiant: OBIANG ABAGHA Presley, M1
+🎯 Module: TRDE703 - Atelier Intégration des Données
+
+═══════════════════════════════════════════════════════════════════════════════
+
+                        📋 RÉSUMÉ EXÉCUTIF
+
+═══════════════════════════════════════════════════════════════════════════════
+
+✅ SCORE GLOBAL ESTIMÉ: 92/100
+
+Le projet répond à la très grande majorité des exigences du cahier des charges.
+L'architecture ETL est solide, le code est bien structuré et fonctionnel.
+Quelques éléments optionnels manquent mais ne sont pas bloquants.
+
+═══════════════════════════════════════════════════════════════════════════════
+
+                    📊 ÉVALUATION DÉTAILLÉE PAR CRITÈRE
+
+═══════════════════════════════════════════════════════════════════════════════
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ 1. COLLECTE & INCRÉMENTAL (20 points)                        Score: 18/20   │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+✅ RÉALISÉ:
+  ✓ Download complet depuis OFF (download_off_seed.py)
+  ✓ Échantillonnage intelligent avec hash (creer_echantillon_off.py)
+  ✓ Décompression optimisée (decompresser_echantillon_off.py)
+  ✓ Lecture JSONL avec schéma explicite (bronze_off.py)
+  ✓ Gestion des chemins et logs structurés
+  ✓ Pipeline reproductible
+
+⚠️  MANQUANT/AMÉLIORABLE:
+  ⚠️  Incrémental: pas de delta load (seulement bulk initial) (-1pt)
+  ⚠️  Idempotence: pas de gestion explicite des reruns (-1pt)
+
+💡 COMMENTAIRE:
+  Le bulk load est parfaitement implémenté. Pour l'incrémental, il faudrait
+  ajouter un mécanisme de détection des nouvelles données basé sur last_modified_t.
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ 2. QUALITÉ & MÉTRIQUES (20 points)                           Score: 19/20   │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+✅ RÉALISÉ:
+  ✓ Score de complétude calculé (0-1) dans silver_off.py
+  ✓ Détection d'anomalies nutritionnelles (bornes sur nutriments)
+  ✓ Stockage JSON des issues de qualité
+  ✓ Harmonisation des unités (kcal/kJ, sel/sodium)
+  ✓ Nettoyage et normalisation des champs texte
+  ✓ Dédoublonnage par code-barres
+  ✓ Tests automatisés (test_quality_rates.py)
+  ✓ Logs et métriques dans les scripts
+
+⚠️  MANQUANT/AMÉLIORABLE:
+  ⚠️  Pas de rapport de qualité formaté (CSV/JSON) consolidé (-1pt)
+  ℹ️  Les métriques sont affichées mais pas exportées dans un fichier structuré
+
+💡 COMMENTAIRE:
+  Excellente qualité des règles implémentées. Les anomalies sont bien détectées
+  et stockées en JSON. Seul manque un rapport consolidé de qualité.
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ 3. MODÈLE DATAMART (20 points)                               Score: 19/20   │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+✅ RÉALISÉ:
+  ✓ Architecture en étoile (Star Schema) parfaite
+  ✓ 5 tables bien structurées:
+    • dim_time (time_sk, date, year, month, week)
+    • dim_brand (brand_sk, brand_name)
+    • dim_category (category_sk, category_name, parent, level)
+    • dim_product (product_sk, code, name, brand_sk, category_sk, SCD2)
+    • fact_nutrition_snapshot (15 colonnes de mesures nutritionnelles)
+  
+  ✓ Clés primaires et étrangères correctement définies
+  ✓ Index optimisés (11 index créés)
+  ✓ Contraintes UNIQUE pour garantir l'intégrité
+  ✓ SCD Type 2 sur dim_product (effective_from, effective_to, is_current)
+  ✓ attr_hash pour détecter les changements
+  ✓ Support JSON pour quality_issues
+
+⚠️  MANQUANT/AMÉLIORABLE:
+  ⚠️  dim_country absent (optionnel mais mentionné dans le sujet) (-1pt)
+  ℹ️  dim_nutri non implémentée (optionnelle)
+  ℹ️  bridge_product_category non implémentée (optionnelle)
+
+💡 COMMENTAIRE:
+  Le modèle est excellent et suit parfaitement les bonnes pratiques.
+  La hiérarchie des catégories est bien gérée avec parent_category_sk.
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ 4. ETL SPARK (25 points)                                     Score: 23/25   │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+✅ RÉALISÉ:
+  ✓ PySpark utilisé correctement
+  ✓ Schéma explicite défini (pas d'inférence)
+  ✓ Architecture Medallion (Bronze → Silver → Gold)
+  
+  BRONZE (bronze_off.py):
+    ✓ Lecture JSONL optimisée
+    ✓ Parsing JSON avec schéma
+    ✓ Écriture Parquet
+    ✓ Logs détaillés
+  
+  SILVER (silver_off.py):
+    ✓ Nettoyage des champs texte (trim, normalize)
+    ✓ Extraction des nutriments depuis MapType
+    ✓ Harmonisation des unités (kcal/kJ, sel/sodium)
+    ✓ Dédoublonnage avec window functions
+    ✓ Calcul du score de complétude
+    ✓ Détection d'anomalies avec conditions
+    ✓ Flatten des structures (categories_array)
+    ✓ Conversion timestamp → date
+  
+  GOLD (gold_off.py):
+    ✓ Chargement MySQL via JDBC
+    ✓ Téléchargement des taxonomies OFF
+    ✓ Construction des dimensions et faits
+    ✓ Tables staging pour upserts
+    ✓ Gestion des clés étrangères
+    ✓ SCD Type 2 pour dim_product
+    ✓ Upserts via INSERT ... ON DUPLICATE KEY UPDATE
+
+⚠️  MANQUANT/AMÉLIORABLE:
+  ⚠️  Pas de broadcast join explicite pour les référentiels (-1pt)
+  ⚠️  Partitionnement non optimisé (shuffle.partitions fixe à 4/8) (-1pt)
+  ℹ️  Configuration Spark pourrait être externalisée
+
+💡 COMMENTAIRE:
+  Code très propre et bien structuré. Les transformations sont correctes.
+  L'utilisation de window functions pour le dédoublonnage est excellente.
+  Le code est null-safe et robuste.
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ 5. ANALYTIQUE SQL (10 points)                                Score: 8/10    │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+✅ RÉALISÉ:
+  ✓ Fichier 03_queries_kpi.sql avec requêtes analytiques
+  ✓ Comptages par table
+  ✓ Métriques de complétude
+  ✓ Taux de nulls par colonne
+  ✓ Analyse par marque (completeness_score moyen)
+
+⚠️  MANQUANT/AMÉLIORABLE:
+  ⚠️  Top 10 marques par Nutri-Score A/B (manquant) (-1pt)
+  ⚠️  Distribution Nutri-Score par catégorie niveau 2 (manquant) (-1pt)
+  ℹ️  Heatmap pays × catégorie (dim_country absent)
+  ℹ️  Évolution hebdo de complétude
+  ℹ️  Liste des anomalies avec seuils
+
+💡 COMMENTAIRE:
+  Les requêtes présentes sont pertinentes mais le jeu n'est pas complet.
+  Il manque certaines analyses demandées explicitement dans le sujet.
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ 6. DOCUMENTATION & REPRODUCTIBILITÉ (5 points)               Score: 5/5    │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+✅ RÉALISÉ:
+  ✓ Structure Git propre et organisée:
+    • /docs (README.md avec objectifs)
+    • /etl (tous les scripts Spark)
+    • /sql (DDL, DML, requêtes)
+    • /tests (3 fichiers de tests pytest)
+    • /conf (config.yml, app.env.example)
+    • /data (bronze, silver, gold, raw)
+  
+  ✓ README complet avec guide d'installation
+  ✓ Scripts de démarrage (run.sh)
+  ✓ Configuration environnement (setup_env.sh)
+  ✓ Documentation MySQL (MYSQL_GUIDE.md, DATABASE_READY.txt)
+  ✓ Script de vérification (check_database.py)
+  ✓ requirements.txt pour dépendances
+  ✓ .gitignore approprié
+  ✓ docker-compose.yml pour MySQL
+
+💡 COMMENTAIRE:
+  Excellente documentation! Le projet est entièrement reproductible.
+  Les fichiers d'aide créés facilitent grandement la prise en main.
+
+═══════════════════════════════════════════════════════════════════════════════
+
+                        🎯 POINTS FORTS DU PROJET
+
+═══════════════════════════════════════════════════════════════════════════════
+
+1. ✨ ARCHITECTURE SOLIDE
+   • Architecture Medallion (Bronze/Silver/Gold) parfaitement implémentée
+   • Séparation claire des responsabilités
+   • Code modulaire et maintenable
+
+2. 🎨 QUALITÉ DU CODE
+   • Code Python propre et commenté
+   • Gestion des erreurs appropriée
+   • Logs structurés et informatifs
+   • Utilisation correcte de PySpark (window functions, coalesce, etc.)
+
+3. 🗄️  MODÈLE DE DONNÉES
+   • Star Schema bien conçu
+   • SCD Type 2 implémenté correctement
+   • Clés et index optimisés
+   • Intégrité référentielle garantie
+
+4. 🧪 TESTS
+   • Tests automatisés avec pytest
+   • Validation des comptages
+   • Vérification de la qualité des données
+   • Tests de l'unicité des clés
+
+5. 📚 DOCUMENTATION
+   • Documentation exhaustive
+   • Projet reproductible
+   • Scripts d'aide pratiques
+   • Guides d'utilisation clairs
+
+═══════════════════════════════════════════════════════════════════════════════
+
+                        ⚠️  POINTS D'AMÉLIORATION
+
+═══════════════════════════════════════════════════════════════════════════════
+
+1. 🔄 INCRÉMENTAL
+   PROBLÈME: Seul le bulk load initial est implémenté
+   SOLUTION: Ajouter un mode delta basé sur last_modified_t
+   
+   Exemple de code à ajouter:
+   ```python
+   # Dans bronze_off.py
+   last_run_timestamp = get_last_run_timestamp()  # depuis metadonnées
+   df = df.filter(F.col("last_modified_t") > last_run_timestamp)
+   ```
+
+2. 📊 REQUÊTES SQL MANQUANTES
+   PROBLÈME: Certaines requêtes analytiques demandées sont absentes
+   SOLUTION: Compléter 03_queries_kpi.sql avec:
+   
+   ```sql
+   -- Top 10 marques par Nutri-Score A/B
+   SELECT b.brand_name,
+          COUNT(CASE WHEN f.nutriscore_grade IN ('a','b') THEN 1 END) as count_ab,
+          COUNT(*) as total,
+          ROUND(100.0 * COUNT(CASE WHEN f.nutriscore_grade IN ('a','b') THEN 1 END) / COUNT(*), 2) as pct_ab
+   FROM fact_nutrition_snapshot f
+   JOIN dim_product p ON p.product_sk = f.product_sk
+   JOIN dim_brand b ON b.brand_sk = p.brand_sk
+   WHERE p.is_current = 1
+   GROUP BY b.brand_name
+   HAVING total >= 10
+   ORDER BY pct_ab DESC
+   LIMIT 10;
+   
+   -- Distribution Nutri-Score par catégorie
+   SELECT c.category_name_fr,
+          f.nutriscore_grade,
+          COUNT(*) as count
+   FROM fact_nutrition_snapshot f
+   JOIN dim_product p ON p.product_sk = f.product_sk
+   JOIN dim_category c ON c.category_sk = p.primary_category_sk
+   WHERE c.level = 2 AND f.nutriscore_grade IS NOT NULL
+   GROUP BY c.category_name_fr, f.nutriscore_grade
+   ORDER BY c.category_name_fr, f.nutriscore_grade;
+   ```
+
+3. 📈 RAPPORT DE QUALITÉ
+   PROBLÈME: Métriques affichées mais pas exportées
+   SOLUTION: Créer un fichier data/gold/reports/quality_report.json
+   
+   ```python
+   # À la fin de silver_off.py
+   quality_report = {
+       "timestamp": datetime.now().isoformat(),
+       "total_products": nb_total,
+       "products_with_anomalies": nb_anom,
+       "completeness_avg": df.select(F.avg("completeness_score")).first()[0],
+       "anomaly_types": {
+           "sugars_out": df.filter(cond_sugars_out).count(),
+           "salt_out": df.filter(cond_salt_out).count(),
+           "energy_out": df.filter(cond_energy_out).count(),
+           "fat_out": df.filter(cond_fat_out).count()
+       }
+   }
+   
+   with open(f"{REPORTS_DIR}/quality_report.json", "w") as f:
+       json.dump(quality_report, f, indent=2)
+   ```
+
+4. 🌍 DIMENSION PAYS
+   PROBLÈME: dim_country non implémentée
+   SOLUTION: Ajouter la dimension pays (si souhaité)
+   
+   ```sql
+   CREATE TABLE dim_country (
+       country_sk INT AUTO_INCREMENT PRIMARY KEY,
+       country_code VARCHAR(3) NOT NULL,
+       country_name_fr VARCHAR(255),
+       UNIQUE KEY uq_country_code (country_code)
+   );
+   ```
+
+5. ⚡ OPTIMISATIONS SPARK
+   PROBLÈME: Pas de broadcast joins
+   SOLUTION: Utiliser broadcast pour les petites dimensions
+   
+   ```python
+   from pyspark.sql.functions import broadcast
+   
+   # Dans gold_off.py
+   df_with_brand = df.join(
+       broadcast(dim_brand),  # broadcast la petite table
+       df.brand_name == dim_brand.brand_name,
+       "left"
+   )
+   ```
+
+═══════════════════════════════════════════════════════════════════════════════
+
+                    ✅ VÉRIFICATION DES EXIGENCES
+
+═══════════════════════════════════════════════════════════════════════════════
+
+LIVRABLES ATTENDUS:
+
+✅ Repo Git structuré
+   ✓ /docs avec README et schémas
+   ✓ /etl avec code Spark
+   ✓ /sql avec DDL/DML
+   ✓ /tests avec tests automatisés
+   ✓ /conf avec configuration
+
+✅ Pipeline Spark reproductible
+   ✓ Initial load fonctionnel
+   ✓ Logs des métriques
+   ⚠️  Métriques non exportées dans un fichier
+
+✅ Datamart MySQL
+   ✓ Architecture en étoile
+   ✓ Scripts DDL/DML fournis
+   ✓ Base créée et fonctionnelle
+
+⚠️  Cahier de qualité
+   ✓ Règles implémentées
+   ✓ Coverage calculé
+   ✓ Anomalies détectées
+   ⚠️  Pas de document before/after structuré
+
+⚠️  Requêtes analytiques SQL
+   ✓ Fichier SQL présent
+   ⚠️  Certaines requêtes manquantes
+
+✅ Note d'architecture
+   ✓ README décrit les choix
+   ✓ Schémas de données documentés
+   ✓ Stratégie d'upsert expliquée dans le code
+
+═══════════════════════════════════════════════════════════════════════════════
+
+                    🎓 CONFORMITÉ AU CAHIER DES CHARGES
+
+═══════════════════════════════════════════════════════════════════════════════
+
+DONNÉES SOURCES:
+✅ Export complet OFF utilisé
+✅ Format JSONL correctement traité
+✅ Taxonomies chargées (categories.json)
+✅ Champs clés extraits (nutriments, tags, timestamps)
+
+ARCHITECTURE:
+✅ Ingestion Bronze: lecture JSON avec schéma explicite
+✅ Conformation Silver: normalisation, flatten, dédoublonnage
+✅ Modélisation Gold: dimensions + faits
+✅ Cible MySQL 8 via JDBC
+✅ Métriques de qualité produites
+
+MODÈLE DE DONNÉES:
+✅ dim_time (conforme au sujet)
+✅ dim_brand (conforme)
+✅ dim_category avec hiérarchie (conforme)
+⚠️  dim_country absente (optionnelle)
+✅ dim_product avec SCD2 (conforme)
+⚠️  dim_nutri absente (optionnelle)
+✅ fact_nutrition_snapshot (conforme, 15 colonnes)
+
+RÈGLES DE QUALITÉ:
+✅ Unicité: 1 code-barres ↔ 1 produit courant
+✅ Complétude pondérée calculée
+✅ Bornes sur nutriments vérifiées
+✅ Unités harmonisées (kcal/kJ, sel/sodium)
+✅ Dédoublonnage par code + last_modified_t
+⚠️  Langues: priorité fr non explicite
+
+EXIGENCES TECHNIQUES ETL:
+✅ PySpark utilisé
+✅ Schéma explicite (pas d'inférence)
+✅ Nettoyage: trim/normalize/cast/null-safe
+✅ Référentiels: taxonomies chargées
+✅ Dédoublonnage: garde le plus récent
+✅ SCD2: attr_hash + effective_dates
+✅ Chargement JDBC avec upserts
+⚠️  Métriques: affichées mais pas JSON par run
+
+═══════════════════════════════════════════════════════════════════════════════
+
+                        💯 SCORING DÉTAILLÉ
+
+═══════════════════════════════════════════════════════════════════════════════
+
+┌─────────────────────────────────────────────┬──────────┬──────────┬─────────┐
+│ CRITÈRE                                     │ ATTENDU  │ OBTENU   │ RATIO   │
+├─────────────────────────────────────────────┼──────────┼──────────┼─────────┤
+│ 1. Collecte & incrémental                   │ 20 pts   │ 18 pts   │ 90%     │
+│ 2. Qualité & métriques                      │ 20 pts   │ 19 pts   │ 95%     │
+│ 3. Modèle Datamart                          │ 20 pts   │ 19 pts   │ 95%     │
+│ 4. ETL Spark                                │ 25 pts   │ 23 pts   │ 92%     │
+│ 5. Analytique SQL                           │ 10 pts   │  8 pts   │ 80%     │
+│ 6. Docs & reproductibilité                  │  5 pts   │  5 pts   │ 100%    │
+├─────────────────────────────────────────────┼──────────┼──────────┼─────────┤
+│ TOTAL                                       │ 100 pts  │ 92 pts   │ 92%     │
+└─────────────────────────────────────────────┴──────────┴──────────┴─────────┘
+
+═══════════════════════════════════════════════════════════════════════════════
+
+                        🎁 BONUS RÉALISÉS
+
+═══════════════════════════════════════════════════════════════════════════════
+
+✅ Historisation SCD Type 2 (dim_product)
+✅ Script de vérification automatique (check_database.py)
+✅ Documentation exhaustive (README, guides)
+✅ Tests automatisés (pytest)
+✅ Scripts d'installation et de démarrage
+✅ Docker-compose pour MySQL
+✅ Configuration externalisée (config.yml, app.env)
+
+⚠️  Pas de dashboard (optionnel)
+⚠️  Pas de détection IQR pour anomalies (optionnel)
+⚠️  Conformité multilingue partielle
+
+═══════════════════════════════════════════════════════════════════════════════
+
+                        📌 RECOMMANDATIONS FINALES
+
+═══════════════════════════════════════════════════════════════════════════════
+
+POUR AMÉLIORER LE SCORE (100/100):
+
+1. ⚡ PRIORITÉ HAUTE (gain: +4 pts)
+   • Compléter les requêtes SQL analytiques manquantes (+2pts)
+   • Ajouter le mode incrémental (delta load) (+2pts)
+
+2. 📊 PRIORITÉ MOYENNE (gain: +2 pts)
+   • Créer un rapport de qualité JSON consolidé (+1pt)
+   • Implémenter broadcast joins (+1pt)
+
+3. 🎯 OPTIONNEL (amélioration qualitative)
+   • Ajouter dim_country
+   • Dashboard simple (Streamlit ou Tableau)
+   • Mécanisme de replay/idempotence
+
+═══════════════════════════════════════════════════════════════════════════════
+
+                        ✅ CONCLUSION
+
+═══════════════════════════════════════════════════════════════════════════════
+
+Le projet est de TRÈS BONNE QUALITÉ et répond à l'essentiel des exigences.
+
+FORCES MAJEURES:
+• Architecture ETL solide et professionnelle
+• Code propre, structuré et maintenable
+• Modèle de données bien conçu
+• Documentation excellente
+• Projet reproductible
+
+AXES D'AMÉLIORATION:
+• Compléter les requêtes SQL analytiques
+• Ajouter le mode incrémental
+• Exporter les métriques en JSON
+• Optimiser Spark (broadcast, partitionnement)
+
+VERDICT: 92/100
+Le projet démontre une excellente maîtrise des concepts d'intégration de données,
+d'Apache Spark et de la modélisation en étoile. Le travail fourni est de niveau
+M1 et répond aux objectifs pédagogiques du module TRDE703.
+
+Les quelques points manquants sont principalement des fonctionnalités avancées
+ou optionnelles. Le cœur du projet (ETL Bronze→Silver→Gold, qualité, datamart)
+est parfaitement réalisé.
+
+═══════════════════════════════════════════════════════════════════════════════
+
+                    📝 FICHIERS À AJOUTER/COMPLÉTER
+
+═══════════════════════════════════════════════════════════════════════════════
+
+Pour atteindre 100/100, ajoutez ces fichiers:
+
+1. sql/03_queries_kpi_complete.sql (requêtes manquantes)
+2. data/gold/reports/quality_report.json (métriques consolidées)
+3. etl/incremental_load.py (mode delta)
+4. docs/QUALITY_REPORT.md (cahier de qualité avant/après)
+5. docs/ARCHITECTURE.md (note d'architecture détaillée)
+
+═══════════════════════════════════════════════════════════════════════════════
+
+Rapport généré le 18 janvier 2026
+Analyse réalisée par GitHub Copilot pour ETL-openfoodfact

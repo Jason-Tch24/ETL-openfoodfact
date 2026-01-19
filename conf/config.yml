@@ -1,0 +1,23 @@
+mysql:
+  host: "127.0.0.1"
+  port: 3307
+  db: "off_dm"
+  user: "off_user"
+  password: "off_pass"
+
+paths:
+  raw: "./data/raw"
+  bronze: "./data/bronze"
+  silver: "./data/silver"
+  gold: "./data/gold"
+  reports: "./data/gold/reports"
+  silver_products: "./data/silver/products_silver.parquet"
+
+sample:
+  modulo: 50
+  remainder: 0
+  max_lines: 100000
+
+spark:
+  master: "local[*]"
+  app_name: "TRDE703_OpenFoodFacts"

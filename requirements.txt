@@ -1,0 +1,24 @@
+# PySpark pour l'ETL
+pyspark==3.5.0
+
+# MySQL connector pour Python
+mysql-connector-python==8.2.0
+
+# Requests pour télécharger les données
+requests==2.31.0
+
+# PyYAML pour lire config.yml
+PyYAML==6.0.1
+
+# Pytest pour les tests
+pytest==7.4.3
+
+# Autres dépendances utiles
+python-dotenv==1.0.0
+
+# Dashboard et visualisations (optionnel)
+# streamlit==1.29.0
+# plotly==5.18.0
+# pandas==2.1.4
+
+

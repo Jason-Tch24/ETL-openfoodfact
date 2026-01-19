@@ -1,20 +1,51 @@
-# Virtualenv
-venv*/
-.venv/
-
-# Python cache
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+dist/
+build/
 
-# Spark temp
-spark-*
-*.crc
+# Environnements virtuels
+.venv/
+.conda_env/
+venv/
+ENV/
+env/
 
-# Data
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# PySpark
+metastore_db/
+derby.log
+spark-warehouse/
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Data (except examples)
 data/raw/*.gz
-data/raw/*seed*.gz
+data/raw/*.jsonl
+data/bronze/
+data/silver/
+data/gold/
 
-# Autorisés
-!data/gold/reports/
-!data/gold/reports/*.csv
-!data/gold/reports/run_*.json
+# Configuration locale
+conf/app.env
+
+# Docker
+mysql_data/
+
+# Logs
+*.log

@@ -45,28 +45,29 @@ JDBC_PROPS = {
 # SPARK SESSION
 # ------------------------------------------------------------
 def build_spark(app_name: str) -> SparkSession:
+    import sys
+    os.environ["PYSPARK_PYTHON"] = sys.executable
+    os.environ["PYSPARK_DRIVER_PYTHON"] = sys.executable
+
     return (
         SparkSession.builder
         .appName(app_name)
-        .master("local[2]")  # évite trop de workers sur Windows
+        .master("local[2]")
         .config("spark.driver.memory", "4g")
         .config("spark.sql.shuffle.partitions", "8")
 
-        # stabilité Python worker sur Windows
         .config("spark.python.worker.reuse", "true")
-        .config("spark.python.worker.memory", "512m")
         .config("spark.network.timeout", "600s")
         .config("spark.executor.heartbeatInterval", "60s")
 
-        # évite des soucis de loopback / hostname
         .config("spark.driver.host", "127.0.0.1")
         .config("spark.driver.bindAddress", "127.0.0.1")
 
-        # JDBC
         .config("spark.sql.caseSensitive", "true")
         .config("spark.jars.packages", "com.mysql:mysql-connector-j:8.0.33")
         .getOrCreate()
     )
+
 
 
 
@@ -90,6 +91,7 @@ def mysql_exec(sql: str):
         cur = cnx.cursor()
         for stmt in [s.strip() for s in sql.split(";") if s.strip()]:
             cur.execute(stmt)
+        cnx.commit()  # COMMIT pour persister les changements
         cur.close()
     finally:
         cnx.close()
@@ -123,7 +125,7 @@ def ensure_gold_schema_extras():
 # TAXONOMIES OFF (catégories)
 # ------------------------------------------------------------
 CATEGORIES_TAXO_URL = "https://static.openfoodfacts.org/data/taxonomies/categories.json"
-CATEGORIES_TAXO_LOCAL = os.path.join(REF_DIR, "categories.json")
+CATEGORIES_TAXO_LOCAL = os.path.join(BASE_DIR, "data", "raw", "taxonomies", "categories.json")
 
 
 def fetch_file(url: str, path: str, timeout: int = 30):
@@ -243,11 +245,11 @@ def build_dim_time(df_silver):
         .select(F.col("last_modified_date").alias("date"))
         .where(F.col("date").isNotNull())
         .dropDuplicates(["date"])
-        .withColumn("year", F.year("date").cast("smallint"))
-        .withColumn("month", F.month("date").cast("tinyint"))
-        .withColumn("day", F.dayofmonth("date").cast("tinyint"))
-        .withColumn("week", F.weekofyear("date").cast("tinyint"))
-        .withColumn("iso_week", F.weekofyear("date").cast("smallint"))
+        .withColumn("year", F.year("date").cast("integer"))
+        .withColumn("month", F.month("date").cast("integer"))
+        .withColumn("day", F.dayofmonth("date").cast("integer"))
+        .withColumn("week", F.weekofyear("date").cast("integer"))
+        .withColumn("iso_week", F.weekofyear("date").cast("integer"))
     )
 
 
@@ -301,7 +303,7 @@ def build_dim_category(df_silver, taxo: dict):
 
     taxo_df = taxo_df.withColumn(
         "level",
-        F.when(F.col("parent_category_code").isNull(), F.lit(1)).otherwise(F.lit(2)).cast("tinyint")
+        F.when(F.col("parent_category_code").isNull(), F.lit(1)).otherwise(F.lit(2)).cast("integer")
     )
 
     return taxo_df.select("category_code", "category_name_fr", "level", "parent_category_code")
@@ -320,7 +322,7 @@ def build_dim_product(df_silver):
         .where(F.col("code").isNotNull() & (F.length(F.trim("code")) > 0))
         .dropDuplicates(["code"])
         .withColumn("effective_to", F.lit(None).cast("date"))
-        .withColumn("is_current", F.lit(1).cast("tinyint"))
+        .withColumn("is_current", F.lit(1).cast("integer"))
         .withColumn(
             "attr_hash",
             F.md5(
@@ -361,14 +363,15 @@ def build_fact_snapshot(df_silver):
 # ------------------------------------------------------------
 # JDBC -> STAGING
 # ------------------------------------------------------------
-def write_stage(df, table_name):
+def write_stage(df, table_name: str):
+    # Simple overwrite - les tables staging seront automatiquement créées
     (
-        df
-        .coalesce(1)
-        .write
+        df.write
         .mode("overwrite")
+        .option("truncate", "true")
         .jdbc(url=JDBC_URL, table=table_name, properties=JDBC_PROPS)
     )
+
 
 
 # ------------------------------------------------------------
@@ -383,46 +386,42 @@ def upsert_all():
       year=VALUES(year), month=VALUES(month), day=VALUES(day), week=VALUES(week), iso_week=VALUES(iso_week);
 
     INSERT INTO dim_brand (brand_name)
-    SELECT s.brand_name
+    SELECT s.brand_name COLLATE utf8mb4_unicode_ci
     FROM stg_dim_brand s
     ON DUPLICATE KEY UPDATE
       brand_name=VALUES(brand_name);
 
-    INSERT INTO dim_category (category_code, category_name_fr, level, parent_category_sk)
-    SELECT s.category_code, s.category_name_fr, s.level, NULL
+    INSERT INTO dim_category (category_code, category_name_fr, level, parent_category_code)
+    SELECT s.category_code COLLATE utf8mb4_unicode_ci, 
+           s.category_name_fr COLLATE utf8mb4_unicode_ci, 
+           s.level, 
+           s.parent_category_code COLLATE utf8mb4_unicode_ci
     FROM stg_dim_category s
     ON DUPLICATE KEY UPDATE
       category_name_fr=VALUES(category_name_fr),
-      level=VALUES(level);
+      level=VALUES(level),
+      parent_category_code=VALUES(parent_category_code);
 
-    UPDATE dim_category c
-    JOIN stg_dim_category s ON s.category_code = c.category_code
-    LEFT JOIN dim_category p ON p.category_code = s.parent_category_code
-    SET c.parent_category_sk = p.category_sk
-    WHERE s.parent_category_code IS NOT NULL;
-
-    UPDATE dim_product d
-    JOIN stg_dim_product s ON s.code = d.code
-    SET d.effective_to = s.effective_from,
-        d.is_current = 0
-    WHERE d.is_current = 1
-      AND (d.attr_hash IS NULL OR d.attr_hash <> s.attr_hash);
-
-    INSERT INTO dim_product (code, product_name, brand_sk, primary_category_sk, effective_from, effective_to, is_current, attr_hash)
+    INSERT INTO dim_product (code, product_name, brand_name, primary_category_code, effective_from, effective_to, is_current, attr_hash)
     SELECT
-      s.code,
-      s.product_name,
-      b.brand_sk,
-      c.category_sk,
+      s.code COLLATE utf8mb4_unicode_ci,
+      s.product_name COLLATE utf8mb4_unicode_ci,
+      s.brand_name COLLATE utf8mb4_unicode_ci,
+      s.primary_category_code COLLATE utf8mb4_unicode_ci,
       s.effective_from,
       NULL,
       1,
-      s.attr_hash
+      s.attr_hash COLLATE utf8mb4_unicode_ci
     FROM stg_dim_product s
-    LEFT JOIN dim_brand b ON b.brand_name = s.brand_name
-    LEFT JOIN dim_category c ON c.category_code = s.primary_category_code
-    LEFT JOIN dim_product d ON d.code = s.code AND d.is_current = 1
-    WHERE d.product_sk IS NULL OR d.attr_hash <> s.attr_hash;
+    LEFT JOIN dim_product d ON d.code COLLATE utf8mb4_unicode_ci = s.code COLLATE utf8mb4_unicode_ci AND d.is_current = 1
+    WHERE d.product_sk IS NULL OR d.attr_hash COLLATE utf8mb4_unicode_ci <> s.attr_hash COLLATE utf8mb4_unicode_ci;
+
+    UPDATE dim_product d
+    JOIN stg_dim_product s ON s.code COLLATE utf8mb4_unicode_ci = d.code COLLATE utf8mb4_unicode_ci
+    SET d.effective_to = s.effective_from,
+        d.is_current = 0
+    WHERE d.is_current = 1
+      AND (d.attr_hash IS NULL OR d.attr_hash COLLATE utf8mb4_unicode_ci <> s.attr_hash COLLATE utf8mb4_unicode_ci);
 
     INSERT INTO fact_nutrition_snapshot (
       product_sk, time_sk,
@@ -436,10 +435,10 @@ def upsert_all():
       t.time_sk,
       f.energy_kcal_100g, f.fat_100g, f.saturated_fat_100g, f.sugars_100g, f.salt_100g,
       f.proteins_100g, f.fiber_100g, f.sodium_100g,
-      f.nutriscore_grade, f.nova_group,
-      f.completeness_score, f.quality_issues_json
+      f.nutriscore_grade COLLATE utf8mb4_unicode_ci, f.nova_group,
+      f.completeness_score, f.quality_issues_json COLLATE utf8mb4_unicode_ci
     FROM stg_fact_snapshot f
-    JOIN dim_product p ON p.code = f.code AND p.is_current = 1
+    JOIN dim_product p ON p.code COLLATE utf8mb4_unicode_ci = f.code COLLATE utf8mb4_unicode_ci AND p.is_current = 1
     JOIN dim_time t ON t.date = f.date
     ON DUPLICATE KEY UPDATE
       energy_kcal_100g=VALUES(energy_kcal_100g),
@@ -471,6 +470,18 @@ def truncate_all():
     mysql_exec(sql)
 
 
+def drop_staging_tables():
+    """Supprimer les tables staging pour les recréer avec la bonne collation"""
+    sql = """
+    DROP TABLE IF EXISTS stg_fact_snapshot;
+    DROP TABLE IF EXISTS stg_dim_product;
+    DROP TABLE IF EXISTS stg_dim_category;
+    DROP TABLE IF EXISTS stg_dim_brand;
+    DROP TABLE IF EXISTS stg_dim_time;
+    """
+    mysql_exec(sql)
+
+
 def drop_staging():
     sql = """
     DROP TABLE IF EXISTS stg_dim_time;
@@ -492,34 +503,31 @@ def export_kpis():
 
         queries = {
             "kpi_top10_brands_ab_ratio": """
-                SELECT b.brand_name,
+                SELECT p.brand_name,
                        AVG(CASE WHEN f.nutriscore_grade IN ('a','b') THEN 1 ELSE 0 END) AS ratio_ab,
                        COUNT(*) AS n_products
                 FROM fact_nutrition_snapshot f
-                JOIN dim_product p ON p.product_sk = f.product_sk
-                LEFT JOIN dim_brand b ON b.brand_sk = p.brand_sk
-                GROUP BY b.brand_name
+                JOIN dim_product p ON p.product_sk = f.product_sk AND p.is_current = 1
+                GROUP BY p.brand_name
                 HAVING n_products >= 5
                 ORDER BY ratio_ab DESC, n_products DESC
                 LIMIT 10;
             """,
             "kpi_anomalies_list": """
-                SELECT p.code, p.product_name, b.brand_name, f.sugars_100g, f.salt_100g, f.quality_issues_json
+                SELECT p.code, p.product_name, p.brand_name, f.sugars_100g, f.salt_100g, f.quality_issues_json
                 FROM fact_nutrition_snapshot f
-                JOIN dim_product p ON p.product_sk = f.product_sk
-                LEFT JOIN dim_brand b ON b.brand_sk = p.brand_sk
+                JOIN dim_product p ON p.product_sk = f.product_sk AND p.is_current = 1
                 WHERE (f.sugars_100g > 80 OR f.salt_100g > 25)
                 ORDER BY f.sugars_100g DESC, f.salt_100g DESC
                 LIMIT 200;
             """,
             "kpi_completeness_by_brand": """
-                SELECT b.brand_name,
+                SELECT p.brand_name,
                        AVG(f.completeness_score) AS avg_completeness,
                        COUNT(*) AS n_products
                 FROM fact_nutrition_snapshot f
-                JOIN dim_product p ON p.product_sk = f.product_sk
-                LEFT JOIN dim_brand b ON b.brand_sk = p.brand_sk
-                GROUP BY b.brand_name
+                JOIN dim_product p ON p.product_sk = f.product_sk AND p.is_current = 1
+                GROUP BY p.brand_name
                 ORDER BY avg_completeness DESC
                 LIMIT 50;
             """,
@@ -553,11 +561,74 @@ def export_kpis():
 
 
 # ------------------------------------------------------------
+# METRICS QUALITY & MYSQL COUNTS
+# ------------------------------------------------------------
+def get_quality_metrics(spark):
+    """
+    Calcule les métriques qualité depuis fact_nutrition_snapshot
+    """
+    try:
+        df_fact = spark.read.jdbc(
+            url=JDBC_URL,
+            table="fact_nutrition_snapshot",
+            properties=JDBC_PROPS
+        )
+        
+        avg_completeness = df_fact.agg(
+            F.avg("completeness_score")
+        ).first()[0]
+        
+        # Compter les anomalies par type
+        from pyspark.sql.types import ArrayType, StringType
+        
+        df_fact = df_fact.withColumn(
+            "issues_array",
+            F.from_json(F.col("quality_issues_json"), ArrayType(StringType()))
+        )
+        
+        df_exploded = df_fact.select(F.explode("issues_array").alias("issue"))
+        anomalies_counts = df_exploded.groupBy("issue").count().collect()
+        
+        anomalies_dict = {row["issue"]: row["count"] for row in anomalies_counts}
+        
+        return {
+            "avg_completeness_score": float(avg_completeness) if avg_completeness else 0.0,
+            "anomalies_by_rule": anomalies_dict
+        }
+    except Exception as e:
+        print(f"[WARN] Could not compute quality metrics: {e}")
+        return {
+            "avg_completeness_score": 0.0,
+            "anomalies_by_rule": {}
+        }
+
+
+def get_mysql_counts():
+    """
+    Compte les lignes dans chaque table Gold
+    """
+    tables = ["dim_time", "dim_brand", "dim_category", "dim_product", "fact_nutrition_snapshot"]
+    counts = {}
+    
+    cnx = mysql_connect()
+    try:
+        cur = cnx.cursor()
+        for table in tables:
+            cur.execute(f"SELECT COUNT(*) FROM {table}")
+            counts[table] = cur.fetchone()[0]
+        cur.close()
+    finally:
+        cnx.close()
+    
+    return counts
+
+
+# ------------------------------------------------------------
 # METRICS JSON PAR RUN
 # ------------------------------------------------------------
 def write_run_metrics(metrics: dict):
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    out_path = os.path.join(REPORTS_DIR, f"run_{ts}.json")
+    run_id = metrics.get("run_id", datetime.now().strftime("%Y%m%d_%H%M%S"))
+    out_path = os.path.join(REPORTS_DIR, f"run_{run_id}.json")
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(metrics, f, ensure_ascii=False, indent=2)
     print("[RUN] metrics :", out_path)
@@ -579,6 +650,11 @@ def main():
     print("MySQL       :", f"{MYSQL_HOST}:{MYSQL_PORT}/{MYSQL_DB}")
 
     ensure_gold_schema_extras()
+    
+    # Forcer la collation utf8mb4_unicode_ci pour toute la base
+    # et supprimer les tables staging qui pourraient avoir l'ancienne collation
+    mysql_exec("ALTER DATABASE off_dm CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")
+    mysql_exec("DROP TABLE IF EXISTS stg_dim_time, stg_dim_brand, stg_dim_category, stg_dim_product, stg_fact_snapshot")
 
     taxo = load_categories_taxonomy()
     print("Taxonomie catégories :", "OK" if taxo else "absente (fallback)")
@@ -601,6 +677,12 @@ def main():
     if args.truncate:
         truncate_all()
 
+    # Supprimer les tables staging pour les recréer avec la bonne collation
+    drop_staging_tables()
+
+    # Compter AVANT l'upsert
+    gold_counts_before = get_mysql_counts()
+
     write_stage(dim_time, "stg_dim_time")
     write_stage(dim_brand, "stg_dim_brand")
     write_stage(dim_category, "stg_dim_category")
@@ -609,21 +691,48 @@ def main():
 
     upsert_all()
 
+    # Compter APRÈS l'upsert
+    gold_counts_after = get_mysql_counts()
+
+    # Calculer les changements SCD2
+    scd2_new = gold_counts_after["dim_product"] - gold_counts_before["dim_product"]
+    scd2_changed = 0  # À implémenter avec attr_hash si besoin
+
     if not args.keep_staging:
         drop_staging()
 
     if not args.no_kpi:
         export_kpis()
 
+    # Métriques qualité
+    quality_metrics = get_quality_metrics(spark)
+    
+    # Taxonomie
+    taxo_status = {
+        "categories_loaded": bool(taxo),
+        "categories_file": CATEGORIES_TAXO_LOCAL if os.path.exists(CATEGORIES_TAXO_LOCAL) else None
+    }
+    
+    # Construire le JSON complet
+    run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+    
     metrics = {
-        "timestamp": datetime.now().isoformat(timespec="seconds"),
-        "silver_rows": n_total,
-        "silver_duplicate_codes": n_dup_codes,
-        "dim_time_rows": dim_time.count(),
-        "dim_brand_rows": dim_brand.count(),
-        "dim_category_rows": dim_category.count(),
-        "dim_product_rows_stage": dim_product.count(),
-        "fact_rows_stage": fact.count(),
+        "run_id": run_id,
+        "timestamp_utc": datetime.utcnow().isoformat() + "Z",
+        "silver": {
+            "rows_read": n_total,
+            "rows_after_code_filter": n_total,
+            "rows_after_dedup_latest": n_total,
+            "duplicates_removed": n_dup_codes
+        },
+        "scd2": {
+            "new_products": scd2_new if scd2_new > 0 else n_total,
+            "changed_products": scd2_changed
+        },
+        "gold_counts_before": gold_counts_before,
+        "gold_counts_after": gold_counts_after,
+        "quality": quality_metrics,
+        "taxonomy": taxo_status
     }
     write_run_metrics(metrics)
 

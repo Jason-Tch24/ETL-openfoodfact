@@ -356,6 +356,9 @@ os.makedirs(os.path.dirname(SILVER_PATH), exist_ok=True)
     .parquet(SILVER_PATH)
 )
 
+print("\n>>> SILVER écrit !")
+print("Fichier :", SILVER_PATH)
+
 print("\n SILVER TERMINÉ !")
 print("Fichier :", SILVER_PATH)
 
